@@ -13,7 +13,7 @@ public class Main {
      * Основная функция запуска бота.
      */
     public static void main(String[] args) throws Exception {
-        Dotenv dotenv = Dotenv.load();
+        Dotenv dotenv = Dotenv.configure().ignoreIfMissing().load();
         String botToken = dotenv.get("BOT_TOKEN");
         try (DbStorage storage = new DbStorage(dotenv.get("DB_URL"),
                 dotenv.get("DB_USER"), dotenv.get("DB_PASSWORD"));
