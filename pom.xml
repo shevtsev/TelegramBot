@@ -15,7 +15,6 @@
         <junit.version>5.13.4</junit.version>
         <telegrambots.version>10.3.0</telegrambots.version>
         <postgresql.version>42.7.7</postgresql.version>
-        <h2.version>2.3.232</h2.version>
     </properties>
 
     <dependencies>
@@ -45,12 +44,6 @@
             <artifactId>postgresql</artifactId>
             <version>${postgresql.version}</version>
             <scope>runtime</scope>
-        </dependency>
-        <dependency>
-            <groupId>com.h2database</groupId>
-            <artifactId>h2</artifactId>
-            <version>${h2.version}</version>
-            <scope>test</scope>
         </dependency>
     </dependencies>
 
