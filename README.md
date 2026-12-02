@@ -93,7 +93,7 @@
 Команда /list показывает название и ссылку каждой ленты.
 Команды /latest <название> и /remove <название> находят ленту по заданному пользователем названию.
 Команда /cancel отменяет добавление.
-**База данных**: Данные пользователей (ленты с названиями, размер страницы, позиция в ленте, состояние диалога) хранятся в базе данных и не пропадают после перезапуска бота. Для этого пишется новая реализация интерфейса хранилища, а логика бота не меняется. Тесты хранилища работают на базе данных в оперативной памяти, поэтому не создают файлов и не зависят друг от друга.
+**База данных**: Данные пользователей (ленты с названиями, размер страницы, позиция в ленте, состояние диалога) хранятся в базе данных и не пропадают после перезапуска бота. Для этого пишется новая реализация интерфейса хранилища, а логика бота не меняется. Тесты команд и рассылки используют хранилище в оперативной памяти, поэтому для их запуска не нужна база данных.
 
 ### Примеры:
 
@@ -234,12 +234,59 @@
 
 Б: Поиск отменён
 
-## Запуск бота на сервере
+## Как запустить бота на чистой Ubuntu
 
-После входа на сервер по SSH перейдите в папку проекта и запустите бота и PostgreSQL:
+1. Установите Git и [Docker с Compose](https://docs.docker.com/engine/install/ubuntu/#install-using-the-apt-repository).
+2. ```bash
+   apt update
+   apt install -y ca-certificates curl git nano openssl
+   install -m 0755 -d /etc/apt/keyrings
+   curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+   chmod a+r /etc/apt/keyrings/docker.asc
+
+   tee /etc/apt/sources.list.d/docker.sources >/dev/null <<EOF
+   Types: deb
+   URIs: https://download.docker.com/linux/ubuntu
+   Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+   Components: stable
+   Architectures: $(dpkg --print-architecture)
+   Signed-By: /etc/apt/keyrings/docker.asc
+   EOF
+
+   apt update
+   apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+   systemctl enable --now docker
+   docker compose version
+   ```
+3. Скачайте проект и зайдите в его папку.
+
+   ```bash
+   git clone --branch task5_shevtsev https://github.com/shevtsev/TelegramBot.git /opt/TelegramBot
+   cd /opt/TelegramBot
+   ```
+4. Создайте `.env` и подставьте токен от `@BotFather`. Пароль для базы сгенерируется сам. Файл `.env` оставьте на сервере.
+
+   ```bash
+   (umask 077; set -C; printf 'BOT_TOKEN=ВСТАВЬТЕ_ТОКЕН\nDB_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env)
+   nano .env
+   ```
+5. Запустите бота и базу. Java, Maven и PostgreSQL отдельно ставить не надо.
+
+   ```bash
+   docker compose up -d --build
+   docker compose ps
+   docker compose logs --tail=50 bot
+   ```
+
+### Обновление и остановка
+
+Чтобы обновить бота:
 
 ```bash
 cd /opt/TelegramBot
-docker compose up -d
+git pull --ff-only
+docker compose up -d --build
 docker compose ps
 ```
+
+Чтобы остановить бота и базу, выполните `docker compose stop`. Чтобы запустить снова - `docker compose up -d`. Не используйте `docker compose down -v`, если хотите сохранить данные базы.
