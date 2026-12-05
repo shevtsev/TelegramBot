@@ -636,6 +636,93 @@ public class BotLogicTest {
         }
 
         /**
+         * Тестирование пошагового переименования: бот показывает кнопки с
+         * лентами, после выбора ленты ждёт новое название и меняет его,
+         * ссылка ленты остаётся прежней.
+         */
+        @Test
+        void testRenameDialog() {
+                storage.add(USER_ID, new Feed(FEED_NAME, FEED_URL));
+                storage.add(USER_ID, new Feed("", OTHER_URL));
+                Answer answer = botLogic.userAnswer(USER_ID, "/rename");
+                Assertions.assertEquals("Какую ленту переименовать?", answer.text());
+                Assertions.assertEquals(List.of(
+                                new Button(FEED_NAME, "rename-feed:0"),
+                                new Button(OTHER_URL, "rename-feed:1")), answer.buttons());
+                Assertions.assertEquals("Введите новое название.",
+                                botLogic.callbackAnswer(USER_ID, "rename-feed:0").text());
+                Assertions.assertEquals("Лента переименована в «Статьи с Хабра».",
+                                textAnswer(USER_ID, "Статьи с Хабра"));
+                Assertions.assertEquals(
+                                List.of(new Feed("Статьи с Хабра", FEED_URL), new Feed("", OTHER_URL)),
+                                storage.getAll(USER_ID));
+        }
+
+        /**
+         * Тестирование переименования по названию из параметра команды: бот
+         * сразу ждёт новое название.
+         */
+        @Test
+        void testRenameByCommand() {
+                storage.add(USER_ID, new Feed(FEED_NAME, FEED_URL));
+                Assertions.assertEquals("Такой ленты нет в списке. Пришлите название ещё раз или /cancel",
+                                textAnswer(USER_ID, "/rename НетТакойЛенты"));
+                Assertions.assertEquals("Введите новое название.", textAnswer(USER_ID, "/rename хабр"));
+                Assertions.assertEquals("Лента переименована в «Статьи с Хабра».",
+                                textAnswer(USER_ID, "Статьи с Хабра"));
+                Assertions.assertEquals(List.of(new Feed("Статьи с Хабра", FEED_URL)),
+                                storage.getAll(USER_ID));
+        }
+
+        /**
+         * Тестирование ошибок диалога переименования: неизвестная лента,
+         * пустое и занятое название оставляют диалог на том же шаге, а
+         * /cancel отменяет переименование. Своё прежнее название ленте
+         * вернуть можно.
+         */
+        @Test
+        void testRenameDialogErrors() {
+                storage.add(USER_ID, new Feed(FEED_NAME, FEED_URL));
+                storage.add(USER_ID, new Feed(OTHER_NAME, OTHER_URL));
+                botLogic.userAnswer(USER_ID, "/rename");
+                Assertions.assertEquals("Такой ленты нет в списке. Пришлите название ещё раз или /cancel",
+                                textAnswer(USER_ID, "Нет такой"));
+                Assertions.assertEquals("Введите новое название.", textAnswer(USER_ID, FEED_NAME));
+                Assertions.assertEquals(
+                                "Название не может быть пустым. Пришлите другое название или /cancel",
+                                textAnswer(USER_ID, "   "));
+                Assertions.assertEquals(
+                                "Лента с таким названием уже есть. Пришлите другое название или /cancel",
+                                textAnswer(USER_ID, OTHER_NAME));
+                Assertions.assertEquals("Лента переименована в «Хабр».", textAnswer(USER_ID, FEED_NAME));
+                botLogic.userAnswer(USER_ID, "/rename");
+                Assertions.assertEquals("Переименование отменено", textAnswer(USER_ID, "/cancel"));
+        }
+
+        /**
+         * Тестирование переименования без подписок и нажатия кнопки из
+         * устаревшего диалога.
+         */
+        @Test
+        void testRenameButtonErrors() {
+                Assertions.assertEquals(new Answer(
+                                "Подписок пока нет. Добавь ленту командой /add <url>"),
+                                botLogic.userAnswer(USER_ID, "/rename"));
+                storage.add(USER_ID, new Feed(FEED_NAME, FEED_URL));
+                botLogic.userAnswer(USER_ID, "/rename");
+                Assertions.assertEquals("Эта кнопка больше не действует",
+                                botLogic.callbackAnswer(OTHER_USER_ID, "rename-feed:0").text());
+                textAnswer(USER_ID, "/cancel");
+                Assertions.assertEquals("Эта кнопка больше не действует",
+                                botLogic.callbackAnswer(USER_ID, "rename-feed:0").text());
+                botLogic.userAnswer(USER_ID, "/rename");
+                Assertions.assertEquals("Эта кнопка больше не действует",
+                                botLogic.callbackAnswer(USER_ID, "rename-feed:5").text());
+                Assertions.assertEquals("Эта кнопка больше не действует",
+                                botLogic.callbackAnswer(USER_ID, "rename-feed:abc").text());
+        }
+
+        /**
          * Тестирование пошаговой установки размера страницы: бот спрашивает
          * число и сохраняет присланное значение.
          */
@@ -717,19 +804,77 @@ public class BotLogicTest {
                 }
 
                 /**
-                 * Тестирование пошагового поиска: бот спрашивает, где искать, затем
-                 * ключевые слова, и показывает результаты.
+                 * Тестирование пошагового поиска: бот показывает кнопки выбора
+                 * области поиска, текстовый ввод названия или all тоже работает.
                  */
                 @Test
                 void testSearchDialog() {
                         storage.add(USER_ID, new Feed(FEED_NAME, FEED_URL));
-                        Assertions.assertEquals(
-                                        "Где искать? Пришлите название ленты или all, чтобы искать по всем подпискам",
-                                        textAnswer(USER_ID, "/search"));
+                        Answer answer = botLogic.userAnswer(USER_ID, "/search");
+                        Assertions.assertEquals("Где искать?", answer.text());
+                        Assertions.assertEquals(List.of(
+                                        new Button("Все ленты", "search-feed:all"),
+                                        new Button(FEED_NAME, "search-feed:0")), answer.buttons());
                         Assertions.assertEquals("Какие слова искать?", textAnswer(USER_ID, "all"));
                         Assertions.assertEquals(
                                         "1. «Хабр» Сборка Gradle вышла — https://example.com/gradle",
                                         textAnswer(USER_ID, "gradle"));
+                }
+
+                /**
+                 * Тестирование выбора области поиска кнопками: бот спрашивает
+                 * ключевые слова для выбранной ленты или для всех лент.
+                 */
+                @Test
+                void testSearchFeedButtons() {
+                        storage.add(USER_ID, new Feed(FEED_NAME, FEED_URL));
+                        storage.add(USER_ID, new Feed("", OTHER_URL));
+                        Answer answer = botLogic.userAnswer(USER_ID, "/search");
+                        Assertions.assertEquals(List.of(
+                                        new Button("Все ленты", "search-feed:all"),
+                                        new Button(FEED_NAME, "search-feed:0"),
+                                        new Button(OTHER_URL, "search-feed:1")), answer.buttons());
+                        Assertions.assertEquals("Что ищем в ленте «Хабр»?",
+                                        botLogic.callbackAnswer(USER_ID, "search-feed:0").text());
+                        Assertions.assertEquals(
+                                        "1. «Хабр» Вышла Java 25 — https://example.com/java",
+                                        textAnswer(USER_ID, "java"));
+                        botLogic.userAnswer(USER_ID, "/search");
+                        Assertions.assertEquals("Что ищем в ленте «" + OTHER_URL + "»?",
+                                        botLogic.callbackAnswer(USER_ID, "search-feed:1").text());
+                        Assertions.assertEquals(
+                                        "1. Вышла Java 25 — https://example.com/java",
+                                        textAnswer(USER_ID, "java"));
+                        botLogic.userAnswer(USER_ID, "/search");
+                        Assertions.assertEquals("Что ищем во всех лентах?",
+                                        botLogic.callbackAnswer(USER_ID, "search-feed:all").text());
+                        Assertions.assertEquals("""
+                                        1. «Хабр» Сборка Gradle вышла — https://example.com/gradle
+                                        2. Сборка Gradle вышла — https://example.com/gradle""",
+                                        textAnswer(USER_ID, "gradle"));
+                }
+
+                /**
+                 * Тестирование выбора области поиска без подписок и нажатия
+                 * кнопки из устаревшего диалога.
+                 */
+                @Test
+                void testSearchFeedButtonsErrors() {
+                        Assertions.assertEquals(new Answer(
+                                        "Подписок пока нет. Добавь ленту командой /add <url>"),
+                                        botLogic.userAnswer(USER_ID, "/search"));
+                        storage.add(USER_ID, new Feed(FEED_NAME, FEED_URL));
+                        botLogic.userAnswer(USER_ID, "/search");
+                        Assertions.assertEquals("Эта кнопка больше не действует",
+                                        botLogic.callbackAnswer(OTHER_USER_ID, "search-feed:0").text());
+                        textAnswer(USER_ID, "/cancel");
+                        Assertions.assertEquals("Эта кнопка больше не действует",
+                                        botLogic.callbackAnswer(USER_ID, "search-feed:0").text());
+                        botLogic.userAnswer(USER_ID, "/search");
+                        Assertions.assertEquals("Эта кнопка больше не действует",
+                                        botLogic.callbackAnswer(USER_ID, "search-feed:5").text());
+                        Assertions.assertEquals("Эта кнопка больше не действует",
+                                        botLogic.callbackAnswer(USER_ID, "search-feed:abc").text());
                 }
 
                 /**
