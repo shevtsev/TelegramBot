@@ -25,6 +25,12 @@ public interface Storage {
     boolean remove(long userId, String url);
 
     /**
+     * Задаёт новое название ленты с указанной ссылкой у пользователя.
+     * Возвращает false, если такой ленты нет в списке.
+     */
+    boolean rename(long userId, String url, String newName);
+
+    /**
      * Возвращает ленты пользователя в порядке добавления.
      */
     List<Feed> getAll(long userId);

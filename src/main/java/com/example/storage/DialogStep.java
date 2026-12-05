@@ -51,12 +51,22 @@ public enum DialogStep {
     WAITING_PAGE_SIZE,
 
     /**
-     * Бот ждёт, где искать новости: название ленты или all.
+     * Бот ждёт выбор области поиска: кнопку с лентой, название ленты или all.
      */
     WAITING_SEARCH_FEED,
 
     /**
      * Бот ждёт ключевые слова поиска.
      */
-    WAITING_SEARCH_QUERY
+    WAITING_SEARCH_QUERY,
+
+    /**
+     * Бот ждёт выбор ленты для переименования.
+     */
+    WAITING_RENAME,
+
+    /**
+     * Бот ждёт новое название ленты.
+     */
+    WAITING_NEW_NAME
 }

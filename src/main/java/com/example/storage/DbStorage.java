@@ -70,6 +70,12 @@ public class DbStorage implements Storage, AutoCloseable {
             "DELETE FROM feeds WHERE user_id = ? AND url = ?";
 
     /**
+     * Изменение названия ленты пользователя по ссылке.
+     */
+    private static final String UPDATE_FEED_NAME =
+            "UPDATE feeds SET name = ? WHERE user_id = ? AND url = ?";
+
+    /**
      * Получение лент пользователя в порядке добавления.
      */
     private static final String SELECT_FEEDS =
@@ -177,6 +183,11 @@ public class DbStorage implements Storage, AutoCloseable {
     @Override
     public boolean remove(long userId, String url) {
         return update(DELETE_FEED, userId, url) > 0;
+    }
+
+    @Override
+    public boolean rename(long userId, String url, String newName) {
+        return update(UPDATE_FEED_NAME, newName, userId, url) > 0;
     }
 
     @Override

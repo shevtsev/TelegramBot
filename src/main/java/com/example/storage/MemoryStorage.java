@@ -33,6 +33,18 @@ public class MemoryStorage implements Storage {
     }
 
     @Override
+    public boolean rename(long userId, String url, String newName) {
+        List<Feed> feeds = getUser(userId).getFeeds();
+        for (int i = 0; i < feeds.size(); i++) {
+            if (feeds.get(i).url().equals(url)) {
+                feeds.set(i, new Feed(newName, url));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
     public List<Feed> getAll(long userId) {
         return new ArrayList<>(getUser(userId).getFeeds());
     }
