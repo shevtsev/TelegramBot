@@ -33,6 +33,8 @@ public class BotLogic {
             /cancel - отменить текущий диалог
             /remove - удалить ленту по шагам
             /remove <название или url> - удалить ленту сразу
+            /rename - переименовать ленту по шагам
+            /rename <название или url> - переименовать ленту сразу
             /list - список лент
             /latest - показать новости по шагам
             /latest <название или url> - последние новости ленты
@@ -86,12 +88,6 @@ public class BotLogic {
                     + DialogStateHandler.MAX_PAGE_SIZE;
 
     /**
-     * Просьба прислать, где искать новости: название ленты или all.
-     */
-    private static final String ASK_SEARCH_FEED_MESSAGE =
-            "Где искать? Пришлите название ленты или all, чтобы искать по всем подпискам";
-
-    /**
      * Просьба прислать час начала тихих часов.
      */
     private static final String ASK_QUIET_FROM_MESSAGE =
@@ -132,6 +128,7 @@ public class BotLogic {
             case "/add" -> new Answer(addFeed(userId, argument));
             case "/cancel" -> new Answer(cancelAnswer(userId));
             case "/remove" -> new Answer(removeFeed(userId, argument));
+            case "/rename" -> rename(userId, argument);
             case "/list" -> new Answer(listFeeds(userId));
             case "/latest" -> latest(userId, argument);
             case "/pagesize" -> new Answer(pageSizeAnswer(userId, argument));
@@ -153,6 +150,12 @@ public class BotLogic {
         }
         if (data != null && data.startsWith(DialogStateHandler.SEARCH_MORE_PREFIX)) {
             return dialogStateHandler.showMoreSearchResults(userId, data);
+        }
+        if (data != null && data.startsWith(DialogStateHandler.SEARCH_FEED_PREFIX)) {
+            return dialogStateHandler.searchFeedCallbackAnswer(userId, data);
+        }
+        if (data != null && data.startsWith(DialogStateHandler.RENAME_FEED_PREFIX)) {
+            return dialogStateHandler.renameFeedCallbackAnswer(userId, data);
         }
         return new Answer("");
     }
@@ -212,6 +215,7 @@ public class BotLogic {
             case WAITING_URL, WAITING_NAME -> "Добавление отменено";
             case WAITING_INTERVAL, WAITING_QUIET_FROM, WAITING_QUIET_TO -> "Настройка отменена";
             case WAITING_SEARCH_FEED, WAITING_SEARCH_QUERY -> "Поиск отменен";
+            case WAITING_RENAME, WAITING_NEW_NAME -> "Переименование отменено";
             default -> "Действие отменено";
         };
     }
@@ -228,6 +232,18 @@ public class BotLogic {
             return "Такой ленты нет в списке";
         }
         return "Лента удалена";
+    }
+
+    /**
+     * Начинает переименование ленты по названию или ссылке из параметра
+     * команды, а если параметра нет, начинает диалог переименования с выбором
+     * ленты кнопками.
+     */
+    private Answer rename(long userId, String nameOrUrl) {
+        if (nameOrUrl.isEmpty()) {
+            return dialogStateHandler.askRenameFeed(userId);
+        }
+        return dialogStateHandler.renameFeedAnswer(userId, nameOrUrl);
     }
 
     /**
@@ -270,15 +286,15 @@ public class BotLogic {
 
     /**
      * Ищет новости по ключевым словам из параметров команды, а если
-     * параметров нет, начинает диалог поиска. Первый параметр — область
-     * поиска: all или название ленты (из нескольких слов — в кавычках),
-     * остальные параметры — ключевые слова.
+     * параметров нет, начинает диалог поиска с выбором области поиска
+     * кнопками. Первый параметр — область поиска: all или название ленты
+     * (из нескольких слов — в кавычках), остальные параметры — ключевые
+     * слова.
      */
     private Answer search(long userId, String argument) {
         dialogStateHandler.clearSearch(userId);
         if (argument.isEmpty()) {
-            storage.setDialogState(userId, new DialogState(DialogStep.WAITING_SEARCH_FEED, ""));
-            return new Answer(ASK_SEARCH_FEED_MESSAGE);
+            return dialogStateHandler.askSearchFeed(userId);
         }
         String scope;
         String query;
