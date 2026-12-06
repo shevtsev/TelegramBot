@@ -65,7 +65,7 @@ public class BotLogicTest {
         /**
          * Новости тестовой ленты.
          */
-        private static final List<FeedItem> NEWS = List.of(
+        private final List<FeedItem> NEWS = List.of(
                         new FeedItem("Первая", "https://example.com/1", ""),
                         new FeedItem("Вторая", "https://example.com/2", ""),
                         new FeedItem("Третья", "https://example.com/3", ""),
@@ -75,7 +75,7 @@ public class BotLogicTest {
         /**
          * Новости для проверки поиска по заголовкам и описаниям.
          */
-        private static final List<FeedItem> SEARCH_NEWS = List.of(
+        private final List<FeedItem> SEARCH_NEWS = List.of(
                         new FeedItem("Вышла Java 25", "https://example.com/java", "",
                                         "Новая версия языка программирования"),
                         new FeedItem("Kotlin обновился", "https://example.com/kotlin", ""),
