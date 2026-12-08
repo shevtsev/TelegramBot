@@ -2,6 +2,8 @@ package com.example.logic;
 
 import com.example.feed.FeedItem;
 import com.example.feed.NewsReader;
+import com.example.feed.NewsSearch;
+import com.example.feed.SearchResult;
 import com.example.storage.DialogState;
 import com.example.storage.DialogStep;
 import com.example.storage.Feed;
@@ -14,6 +16,8 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Обработчик ответов на шаги диалогов бота: добавления ленты, настройки
@@ -36,6 +40,41 @@ class DialogStateHandler {
      * Данные кнопки "Показать ещё".
      */
     static final String MORE_DATA = "more";
+
+    /**
+     * Префикс данных кнопки следующей страницы поиска.
+     */
+    static final String SEARCH_MORE_PREFIX = "search-more:";
+
+    /**
+     * Префикс данных кнопки выбора области поиска.
+     */
+    static final String SEARCH_FEED_PREFIX = "search-feed:";
+
+    /**
+     * Префикс данных кнопки выбора ленты для переименования.
+     */
+    static final String RENAME_FEED_PREFIX = "rename-feed:";
+
+    /**
+     * Подпись кнопки поиска по всем лентам.
+     */
+    private static final String ALL_FEEDS_TEXT = "Все ленты";
+
+    /**
+     * Данные кнопки поиска по всем лентам.
+     */
+    private static final String ALL_FEEDS_DATA = SEARCH_FEED_PREFIX + "all";
+
+    /**
+     * Просьба выбрать, где искать новости.
+     */
+    private static final String ASK_SEARCH_FEED_MESSAGE = "Где искать?";
+
+    /**
+     * Ответ на нажатие кнопки, которая больше не действует.
+     */
+    private static final String BUTTON_EXPIRED_MESSAGE = "Эта кнопка больше не действует";
 
     /**
      * Ответ, когда лента с такой ссылкой уже есть в списке.
@@ -72,6 +111,55 @@ class DialogStateHandler {
             "Пришлите час от 0 до 23 или /cancel";
 
     /**
+     * Просьба прислать ключевые слова поиска.
+     */
+    private static final String ASK_SEARCH_QUERY_MESSAGE = "Какие слова искать?";
+
+    /**
+     * Ответ, когда ленты с присланным названием нет в списке.
+     */
+    private static final String SEARCH_FEED_ERROR_MESSAGE =
+            "Такой ленты нет в списке. Пришлите название ещё раз или /cancel";
+
+    /**
+     * Ответ на пустой запрос поиска.
+     */
+    private static final String SEARCH_QUERY_ERROR_MESSAGE =
+            "Укажите ключевые слова для поиска";
+
+    /**
+     * Ответ, когда у пользователя нет подписок.
+     */
+    private static final String NO_SUBSCRIPTIONS_MESSAGE =
+            "Подписок пока нет. Добавь ленту командой /add <url>";
+
+    /**
+     * Ответ, когда поиск ничего не нашёл.
+     */
+    private static final String NO_MATCHES_MESSAGE = "Ничего не найдено";
+
+    /**
+     * Ответ, когда ленту не удалось прочитать.
+     */
+    private static final String SEARCH_READ_ERROR_MESSAGE = "Не удалось прочитать ленту";
+
+    /**
+     * Просьба выбрать ленту для переименования.
+     */
+    private static final String ASK_RENAME_FEED_MESSAGE = "Какую ленту переименовать?";
+
+    /**
+     * Просьба прислать новое название ленты.
+     */
+    private static final String ASK_NEW_NAME_MESSAGE = "Введите новое название.";
+
+    /**
+     * Ответ, когда ленты с присланным названием нет в списке.
+     */
+    private static final String RENAME_FEED_ERROR_MESSAGE =
+            "Такой ленты нет в списке. Пришлите название ещё раз или /cancel";
+
+    /**
      * Хранилище данных пользователей.
      */
     private final Storage storage;
@@ -80,6 +168,16 @@ class DialogStateHandler {
      * Чтение новостей из лент.
      */
     private final NewsReader reader;
+
+    /**
+     * Поиск новостей по ключевым словам.
+     */
+    private final NewsSearch search;
+
+    /**
+     * Результаты поиска, у которых ещё есть следующая страница.
+     */
+    private final Map<Long, SearchPage> searchPages = new ConcurrentHashMap<>();
 
     /**
      * Обработчики ответов по шагам диалога.
@@ -93,6 +191,7 @@ class DialogStateHandler {
     DialogStateHandler(Storage storage, NewsReader reader) {
         this.storage = storage;
         this.reader = reader;
+        this.search = new NewsSearch(reader);
         stepAnswers.put(DialogStep.WAITING_URL,
                 (userId, state, text) -> new Answer(urlAnswer(userId, text)));
         stepAnswers.put(DialogStep.WAITING_NAME,
@@ -109,6 +208,14 @@ class DialogStateHandler {
                 (userId, state, text) -> new Answer(removeDialogAnswer(userId, text)));
         stepAnswers.put(DialogStep.WAITING_PAGE_SIZE,
                 (userId, state, text) -> new Answer(pageSizeDialogAnswer(userId, text)));
+        stepAnswers.put(DialogStep.WAITING_SEARCH_FEED,
+                (userId, state, text) -> new Answer(searchFeedAnswer(userId, text)));
+        stepAnswers.put(DialogStep.WAITING_SEARCH_QUERY,
+                (userId, state, text) -> searchQueryAnswer(userId, state.url(), text));
+        stepAnswers.put(DialogStep.WAITING_RENAME,
+                (userId, state, text) -> renameFeedAnswer(userId, text));
+        stepAnswers.put(DialogStep.WAITING_NEW_NAME,
+                (userId, state, text) -> new Answer(renameAnswer(userId, state.url(), text)));
     }
 
     /**
@@ -292,6 +399,291 @@ class DialogStateHandler {
     }
 
     /**
+     * Начинает диалог поиска: показывает кнопку "Все ленты" и по кнопке на
+     * каждую ленту пользователя. Если у пользователя нет подписок, возвращает
+     * сообщение об их отсутствии.
+     */
+    Answer askSearchFeed(long userId) {
+        List<Feed> feeds = storage.getAll(userId);
+        if (feeds.isEmpty()) {
+            return new Answer(NO_SUBSCRIPTIONS_MESSAGE);
+        }
+        storage.setDialogState(userId, new DialogState(DialogStep.WAITING_SEARCH_FEED, ""));
+        List<Button> buttons = new ArrayList<>();
+        buttons.add(new Button(ALL_FEEDS_TEXT, ALL_FEEDS_DATA));
+        for (int i = 0; i < feeds.size(); i++) {
+            buttons.add(new Button(feedTitle(feeds.get(i)), SEARCH_FEED_PREFIX + i));
+        }
+        return new Answer(ASK_SEARCH_FEED_MESSAGE, buttons);
+    }
+
+    /**
+     * Обрабатывает нажатие кнопки выбора области поиска: запоминает выбор и
+     * переходит к шагу ключевых слов. Кнопка из устаревшего диалога ничего
+     * не меняет.
+     */
+    Answer searchFeedCallbackAnswer(long userId, String data) {
+        if (storage.getDialogState(userId).step() != DialogStep.WAITING_SEARCH_FEED) {
+            return new Answer(BUTTON_EXPIRED_MESSAGE);
+        }
+        if (ALL_FEEDS_DATA.equals(data)) {
+            storage.setDialogState(userId,
+                    new DialogState(DialogStep.WAITING_SEARCH_QUERY, "all"));
+            return new Answer("Что ищем во всех лентах?");
+        }
+        Feed feed;
+        try {
+            feed = storage.getAll(userId).get(
+                    Integer.parseInt(data.substring(SEARCH_FEED_PREFIX.length())));
+        } catch (NumberFormatException | IndexOutOfBoundsException e) {
+            return new Answer(BUTTON_EXPIRED_MESSAGE);
+        }
+        String scope = feedTitle(feed);
+        storage.setDialogState(userId,
+                new DialogState(DialogStep.WAITING_SEARCH_QUERY, scope));
+        return new Answer("Что ищем в ленте «" + scope + "»?");
+    }
+
+    /**
+     * Возвращает название ленты для показа пользователю: название, а если
+     * его нет — ссылку.
+     */
+    private String feedTitle(Feed feed) {
+        return feed.name().isEmpty() ? feed.url() : feed.name();
+    }
+
+    /**
+     * Начинает диалог переименования: показывает по кнопке на каждую ленту
+     * пользователя. Если у пользователя нет подписок, возвращает сообщение
+     * об их отсутствии.
+     */
+    Answer askRenameFeed(long userId) {
+        List<Feed> feeds = storage.getAll(userId);
+        if (feeds.isEmpty()) {
+            return new Answer(NO_SUBSCRIPTIONS_MESSAGE);
+        }
+        storage.setDialogState(userId, new DialogState(DialogStep.WAITING_RENAME, ""));
+        List<Button> buttons = new ArrayList<>();
+        for (int i = 0; i < feeds.size(); i++) {
+            buttons.add(new Button(feedTitle(feeds.get(i)), RENAME_FEED_PREFIX + i));
+        }
+        return new Answer(ASK_RENAME_FEED_MESSAGE, buttons);
+    }
+
+    /**
+     * Обрабатывает нажатие кнопки выбора ленты для переименования: запоминает
+     * ленту и переходит к шагу нового названия. Кнопка из устаревшего
+     * диалога ничего не меняет.
+     */
+    Answer renameFeedCallbackAnswer(long userId, String data) {
+        if (storage.getDialogState(userId).step() != DialogStep.WAITING_RENAME) {
+            return new Answer(BUTTON_EXPIRED_MESSAGE);
+        }
+        Feed feed;
+        try {
+            feed = storage.getAll(userId).get(
+                    Integer.parseInt(data.substring(RENAME_FEED_PREFIX.length())));
+        } catch (NumberFormatException | IndexOutOfBoundsException e) {
+            return new Answer(BUTTON_EXPIRED_MESSAGE);
+        }
+        return askNewName(userId, feed.url());
+    }
+
+    /**
+     * Запоминает ленту, выбранную в диалоге переименования или параметром
+     * команды, и переходит к шагу нового названия. Если такой ленты нет в
+     * списке, диалог остаётся на том же шаге.
+     */
+    Answer renameFeedAnswer(long userId, String nameOrUrl) {
+        String url = findFeedUrl(userId, nameOrUrl);
+        if (findFeedByUrl(userId, url) == null) {
+            return new Answer(RENAME_FEED_ERROR_MESSAGE);
+        }
+        return askNewName(userId, url);
+    }
+
+    /**
+     * Запоминает ленту, которую переименовывает пользователь, и просит
+     * прислать новое название.
+     */
+    private Answer askNewName(long userId, String url) {
+        storage.setDialogState(userId, new DialogState(DialogStep.WAITING_NEW_NAME, url));
+        return new Answer(ASK_NEW_NAME_MESSAGE);
+    }
+
+    /**
+     * Переименовывает ленту в название, присланное в диалоге, и завершает
+     * диалог. Если название пустое или уже занято другой лентой, диалог
+     * остаётся на том же шаге.
+     */
+    private String renameAnswer(long userId, String url, String name) {
+        if (name.isEmpty()) {
+            return "Название не может быть пустым. Пришлите другое название или /cancel";
+        }
+        if (hasFeedName(userId, name, url)) {
+            return "Лента с таким названием уже есть. Пришлите другое название или /cancel";
+        }
+        storage.setDialogState(userId, DialogState.NO_DIALOG);
+        if (!storage.rename(userId, url, name)) {
+            return "Такой ленты нет в списке";
+        }
+        return "Лента переименована в «" + name + "».";
+    }
+
+    /**
+     * Запоминает, где искать новости, присланное в диалоге: all или название
+     * ленты, и переходит к шагу ключевых слов. Если ленты с таким названием
+     * нет в списке, диалог остаётся на том же шаге.
+     */
+    private String searchFeedAnswer(long userId, String text) {
+        if (text.equalsIgnoreCase("all")) {
+            storage.setDialogState(userId,
+                    new DialogState(DialogStep.WAITING_SEARCH_QUERY, "all"));
+            return ASK_SEARCH_QUERY_MESSAGE;
+        }
+        if (findFeedByName(userId, text) == null) {
+            return SEARCH_FEED_ERROR_MESSAGE;
+        }
+        storage.setDialogState(userId,
+                new DialogState(DialogStep.WAITING_SEARCH_QUERY, text));
+        return ASK_SEARCH_QUERY_MESSAGE;
+    }
+
+    /**
+     * Ищет новости по ключевым словам, присланным в диалоге, и завершает
+     * диалог. Если слова не присланы, диалог остаётся на том же шаге.
+     */
+    private Answer searchQueryAnswer(long userId, String scope, String text) {
+        if (text.isBlank()) {
+            return new Answer(SEARCH_QUERY_ERROR_MESSAGE);
+        }
+        storage.setDialogState(userId, DialogState.NO_DIALOG);
+        return searchAnswer(userId, scope, text);
+    }
+
+    /**
+     * Ищет новости пользователя по ключевым словам: во всех лентах, если
+     * область поиска — all, иначе в ленте с указанным названием или ссылкой.
+     * Показывает первую страницу результатов с учётом размера страницы
+     * пользователя.
+     */
+    Answer searchAnswer(long userId, String scope, String query) {
+        if (query.isBlank()) {
+            return new Answer(SEARCH_QUERY_ERROR_MESSAGE);
+        }
+        List<Feed> feeds;
+        if (scope.equalsIgnoreCase("all")) {
+            feeds = storage.getAll(userId);
+        } else {
+            Feed feed = findFeedByName(userId, scope);
+            if (feed == null) {
+                feed = findFeedByUrl(userId, scope);
+            }
+            if (feed == null) {
+                return new Answer("Такой ленты нет в списке");
+            }
+            feeds = List.of(feed);
+        }
+        if (feeds.isEmpty()) {
+            return new Answer(NO_SUBSCRIPTIONS_MESSAGE);
+        }
+        List<SearchResult> results;
+        try {
+            results = search.search(feeds, query);
+        } catch (IOException e) {
+            return new Answer(SEARCH_READ_ERROR_MESSAGE);
+        }
+        if (results.isEmpty()) {
+            return new Answer(NO_MATCHES_MESSAGE);
+        }
+        return showSearchPage(userId, results, 0);
+    }
+
+    /**
+     * Удаляет результаты предыдущего поиска пользователя.
+     */
+    void clearSearch(long userId) {
+        searchPages.remove(userId);
+    }
+
+    /**
+     * Показывает следующую страницу по кнопке последней выданной страницы.
+     */
+    Answer showMoreSearchResults(long userId, String data) {
+        SearchPage page = searchPages.get(userId);
+        if (page == null || !page.buttonData().equals(data) || !searchPages.remove(userId, page)) {
+            return new Answer(BUTTON_EXPIRED_MESSAGE);
+        }
+        return showSearchPage(userId, page.results(), page.nextIndex());
+    }
+
+    /**
+     * Показывает страницу поиска и добавляет кнопку, если есть ещё результаты.
+     */
+    private Answer showSearchPage(long userId, List<SearchResult> results, int from) {
+        int to = Math.min(from + storage.getPageSize(userId), results.size());
+        String text = formatResults(results, from, to);
+        if (to == results.size()) {
+            return new Answer(text);
+        }
+        String buttonData = SEARCH_MORE_PREFIX + UUID.randomUUID();
+        searchPages.put(userId, new SearchPage(results, to, buttonData));
+        return new Answer(text, List.of(new Button(MORE_TEXT, buttonData)));
+    }
+
+    /**
+     * Возвращает результаты с from до to, сохраняя общую нумерацию.
+     */
+    private String formatResults(List<SearchResult> results, int from, int to) {
+        List<String> lines = new ArrayList<>();
+        for (int i = from; i < to; i++) {
+            SearchResult result = results.get(i);
+            String source = result.feed().name().isEmpty()
+                    ? ""
+                    : "«" + result.feed().name() + "» ";
+            lines.add((i + 1) + ". " + source + result.item().getTitle()
+                    + " — " + result.item().getLink());
+        }
+        return String.join("\n", lines);
+    }
+
+    /**
+     * Состояние перелистывания результатов поиска.
+     *
+     * @param results результаты одного поиска
+     * @param nextIndex номер первой записи следующей страницы, начиная с нуля
+     * @param buttonData данные кнопки, которая открывает следующую страницу
+     */
+    private record SearchPage(List<SearchResult> results, int nextIndex, String buttonData) {
+    }
+
+    /**
+     * Возвращает ленту пользователя с указанным названием (без учёта
+     * регистра) или null, если такой ленты нет в списке.
+     */
+    Feed findFeedByName(long userId, String name) {
+        for (Feed feed : storage.getAll(userId)) {
+            if (!feed.name().isEmpty() && feed.name().equalsIgnoreCase(name)) {
+                return feed;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Возвращает ленту пользователя с указанной ссылкой или null, если
+     * такой ленты нет в списке.
+     */
+    private Feed findFeedByUrl(long userId, String url) {
+        for (Feed feed : storage.getAll(userId)) {
+            if (feed.url().equals(url)) {
+                return feed;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Задаёт размер страницы новостей пользователя. Возвращает false, если
      * размер указан неверно.
      */
@@ -391,6 +783,19 @@ class DialogStateHandler {
     private boolean hasFeedName(long userId, String name) {
         for (Feed feed : storage.getAll(userId)) {
             if (feed.name().equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Возвращает true, если у пользователя уже есть другая лента с таким
+     * названием (без учёта регистра).
+     */
+    private boolean hasFeedName(long userId, String name, String exceptUrl) {
+        for (Feed feed : storage.getAll(userId)) {
+            if (!feed.url().equals(exceptUrl) && feed.name().equalsIgnoreCase(name)) {
                 return true;
             }
         }

@@ -33,6 +33,8 @@ public class BotLogic {
             /cancel - отменить текущий диалог
             /remove - удалить ленту по шагам
             /remove <название или url> - удалить ленту сразу
+            /rename - переименовать ленту по шагам
+            /rename <название или url> - переименовать ленту сразу
             /list - список лент
             /latest - показать новости по шагам
             /latest <название или url> - последние новости ленты
@@ -43,7 +45,9 @@ public class BotLogic {
             /quiet - задать тихие часы по шагам
             /quiet <с> <до> - задать тихие часы сразу
             /quiet off - отключить тихие часы
-            /settings - текущие настройки рассылки""";
+            /settings - текущие настройки рассылки
+            /search - искать новости по шагам
+            /search <название или all> <слова> - найти новости по ключевым словам""";
 
     /**
      * Ответ на неизвестную команду.
@@ -124,12 +128,14 @@ public class BotLogic {
             case "/add" -> new Answer(addFeed(userId, argument));
             case "/cancel" -> new Answer(cancelAnswer(userId));
             case "/remove" -> new Answer(removeFeed(userId, argument));
+            case "/rename" -> rename(userId, argument);
             case "/list" -> new Answer(listFeeds(userId));
             case "/latest" -> latest(userId, argument);
             case "/pagesize" -> new Answer(pageSizeAnswer(userId, argument));
             case "/interval" -> new Answer(intervalAnswer(userId, argument));
             case "/quiet" -> new Answer(quietAnswer(userId, argument));
             case "/settings" -> new Answer(settingsAnswer(userId));
+            case "/search" -> search(userId, argument);
             default -> new Answer(UNKNOWN_MESSAGE);
         };
         return answer;
@@ -141,6 +147,15 @@ public class BotLogic {
     public Answer callbackAnswer(long userId, String data) {
         if (DialogStateHandler.MORE_DATA.equals(data)) {
             return moreAnswer(userId);
+        }
+        if (data != null && data.startsWith(DialogStateHandler.SEARCH_MORE_PREFIX)) {
+            return dialogStateHandler.showMoreSearchResults(userId, data);
+        }
+        if (data != null && data.startsWith(DialogStateHandler.SEARCH_FEED_PREFIX)) {
+            return dialogStateHandler.searchFeedCallbackAnswer(userId, data);
+        }
+        if (data != null && data.startsWith(DialogStateHandler.RENAME_FEED_PREFIX)) {
+            return dialogStateHandler.renameFeedCallbackAnswer(userId, data);
         }
         return new Answer("");
     }
@@ -199,6 +214,8 @@ public class BotLogic {
         return switch (step) {
             case WAITING_URL, WAITING_NAME -> "Добавление отменено";
             case WAITING_INTERVAL, WAITING_QUIET_FROM, WAITING_QUIET_TO -> "Настройка отменена";
+            case WAITING_SEARCH_FEED, WAITING_SEARCH_QUERY -> "Поиск отменен";
+            case WAITING_RENAME, WAITING_NEW_NAME -> "Переименование отменено";
             default -> "Действие отменено";
         };
     }
@@ -215,6 +232,18 @@ public class BotLogic {
             return "Такой ленты нет в списке";
         }
         return "Лента удалена";
+    }
+
+    /**
+     * Начинает переименование ленты по названию или ссылке из параметра
+     * команды, а если параметра нет, начинает диалог переименования с выбором
+     * ленты кнопками.
+     */
+    private Answer rename(long userId, String nameOrUrl) {
+        if (nameOrUrl.isEmpty()) {
+            return dialogStateHandler.askRenameFeed(userId);
+        }
+        return dialogStateHandler.renameFeedAnswer(userId, nameOrUrl);
     }
 
     /**
@@ -253,6 +282,35 @@ public class BotLogic {
         }
         return dialogStateHandler.showPage(userId,
                 dialogStateHandler.findFeedUrl(userId, nameOrUrl), 0);
+    }
+
+    /**
+     * Ищет новости по ключевым словам из параметров команды, а если
+     * параметров нет, начинает диалог поиска с выбором области поиска
+     * кнопками. Первый параметр — область поиска: all или название ленты
+     * (из нескольких слов — в кавычках), остальные параметры — ключевые
+     * слова.
+     */
+    private Answer search(long userId, String argument) {
+        dialogStateHandler.clearSearch(userId);
+        if (argument.isEmpty()) {
+            return dialogStateHandler.askSearchFeed(userId);
+        }
+        String scope;
+        String query;
+        if (argument.startsWith("\"")) {
+            int end = argument.indexOf('"', 1);
+            if (end < 0) {
+                return new Answer("Название в кавычках должно заканчиваться закрывающей кавычкой");
+            }
+            scope = argument.substring(1, end);
+            query = argument.substring(end + 1).trim();
+        } else {
+            String[] tokens = argument.split("\\s+", 2);
+            scope = tokens[0];
+            query = tokens.length > 1 ? tokens[1].trim() : "";
+        }
+        return dialogStateHandler.searchAnswer(userId, scope, query);
     }
 
     /**
