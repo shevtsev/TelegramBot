@@ -7,6 +7,7 @@ import com.example.storage.Feed;
 import com.example.storage.FeedPosition;
 import com.example.storage.MailingSettings;
 import com.example.storage.Storage;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -47,7 +48,9 @@ public class BotLogic {
             /quiet off - отключить тихие часы
             /settings - текущие настройки рассылки
             /search - искать новости по шагам
-            /search <название или all> <слова> - найти новости по ключевым словам""";
+            /search <название или all> <слова> - найти новости по ключевым словам
+            /stats - статистика новостей за 7 дней
+            /stats <n> - статистика новостей за n дней""";
 
     /**
      * Ответ на неизвестную команду.
@@ -94,6 +97,22 @@ public class BotLogic {
             "С какого часа не присылать новости? Пришлите число от 0 до 23";
 
     /**
+     * Период статистики по умолчанию в днях.
+     */
+    private static final int DEFAULT_STATS_DAYS = 7;
+
+    /**
+     * Максимальный период статистики в днях.
+     */
+    private static final int MAX_STATS_DAYS = 30;
+
+    /**
+     * Ответ на неверный период статистики.
+     */
+    private static final String STATS_PERIOD_ERROR_MESSAGE =
+            "Укажите период от 1 до " + MAX_STATS_DAYS + " дней";
+
+    /**
      * Хранилище данных пользователей.
      */
     private final Storage storage;
@@ -104,11 +123,25 @@ public class BotLogic {
     private final DialogStateHandler dialogStateHandler;
 
     /**
+     * Сбор статистики новостей по лентам пользователя.
+     */
+    private final FeedStatistics statistics;
+
+    /**
      * Создаёт логику бота с хранилищем данных и чтением новостей из лент.
      */
     public BotLogic(Storage storage, NewsReader reader) {
+        this(storage, reader, Clock.systemUTC());
+    }
+
+    /**
+     * Создаёт логику бота с хранилищем данных, чтением новостей из лент и
+     * часами для статистики.
+     */
+    public BotLogic(Storage storage, NewsReader reader, Clock clock) {
         this.storage = storage;
         this.dialogStateHandler = new DialogStateHandler(storage, reader);
+        this.statistics = new FeedStatistics(reader, clock);
     }
 
     /**
@@ -136,6 +169,7 @@ public class BotLogic {
             case "/quiet" -> new Answer(quietAnswer(userId, argument));
             case "/settings" -> new Answer(settingsAnswer(userId));
             case "/search" -> search(userId, argument);
+            case "/stats" -> new Answer(statsAnswer(userId, argument));
             default -> new Answer(UNKNOWN_MESSAGE);
         };
         return answer;
@@ -362,6 +396,28 @@ public class BotLogic {
             }
         }
         return "Укажите тихие часы двумя числами от 0 до 23: /quiet <с> <до>";
+    }
+
+    /**
+     * Показывает статистику новостей по лентам пользователя: за 7 дней без
+     * параметра или за указанное число дней с параметром.
+     */
+    private String statsAnswer(long userId, String argument) {
+        int days = DEFAULT_STATS_DAYS;
+        if (!argument.isEmpty()) {
+            try {
+                days = Integer.parseInt(argument);
+            } catch (NumberFormatException e) {
+                return STATS_PERIOD_ERROR_MESSAGE;
+            }
+            if (days < 1 || days > MAX_STATS_DAYS) {
+                return STATS_PERIOD_ERROR_MESSAGE;
+            }
+        }
+        if (storage.getAll(userId).isEmpty()) {
+            return "Подписок пока нет. Добавь ленту командой /add <url>";
+        }
+        return statistics.collect(storage.getAll(userId), days);
     }
 
     /**
