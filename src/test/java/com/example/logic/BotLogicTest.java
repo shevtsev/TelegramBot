@@ -5,6 +5,9 @@ import com.example.storage.Feed;
 import com.example.storage.MemoryStorage;
 import com.example.storage.Storage;
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Assertions;
@@ -1110,5 +1113,72 @@ public class BotLogicTest {
                         Assertions.assertEquals(new Answer("Такой ленты нет в списке"),
                                         botLogic.userAnswer(USER_ID, "/search \"Чужая лента\" java"));
                 }
+        }
+
+        /**
+         * Тестирование команды /stats: по умолчанию статистика за 7 дней по
+         * всем подпискам, включая ленту без новостей за период.
+         */
+        @Test
+        void testStatsDefaultPeriod() {
+                storage.add(USER_ID, new Feed(FEED_NAME, FEED_URL));
+                storage.add(USER_ID, new Feed(OTHER_NAME, OTHER_URL));
+                botLogic = new BotLogic(storage, url -> {
+                        if (url.equals(FEED_URL)) {
+                                return List.of(datedNews("Вышла новая версия Java", 1),
+                                                datedNews("Релиз Java", 3));
+                        }
+                        return List.of(datedNews("Старая новость", 20));
+                }, Clock.fixed(Instant.parse("2024-06-08T12:00:00Z"), ZoneOffset.UTC));
+
+                Assertions.assertEquals("Статистика за 7 дней:\n"
+                                + "Хабр — 2 новости. Самые частые слова: java, версия, вышла, новая, релиз\n"
+                                + "Хабр 2 — новостей за этот период нет",
+                                textAnswer(USER_ID, "/stats"));
+        }
+
+        /**
+         * Тестирование команды /stats с параметром: статистика за указанное
+         * число дней.
+         */
+        @Test
+        void testStatsWithPeriodParameter() {
+                storage.add(USER_ID, new Feed(FEED_NAME, FEED_URL));
+                botLogic = new BotLogic(storage, url -> List.of(
+                                datedNews("Новость Java", 20)),
+                                Clock.fixed(Instant.parse("2024-06-08T12:00:00Z"), ZoneOffset.UTC));
+
+                Assertions.assertEquals("Статистика за 7 дней:\n"
+                                + "Хабр — новостей за этот период нет",
+                                textAnswer(USER_ID, "/stats"));
+                Assertions.assertEquals("Статистика за 30 дней:\n"
+                                + "Хабр — 1 новость. Самые частые слова: java, новость",
+                                textAnswer(USER_ID, "/stats 30"));
+        }
+
+        /**
+         * Тестирование ошибок команды /stats: неверный период и отсутствие
+         * подписок.
+         */
+        @Test
+        void testStatsErrors() {
+                String error = "Укажите период от 1 до 30 дней";
+                Assertions.assertEquals(error, textAnswer(USER_ID, "/stats 0"));
+                Assertions.assertEquals(error, textAnswer(USER_ID, "/stats 31"));
+                Assertions.assertEquals(error, textAnswer(USER_ID, "/stats abc"));
+                Assertions.assertEquals("Подписок пока нет. Добавь ленту командой /add <url>",
+                                textAnswer(USER_ID, "/stats"));
+        }
+
+        /**
+         * Возвращает новость с датой публикации daysAgo дней назад от
+         * 2024-06-08T12:00:00Z.
+         */
+        private static FeedItem datedNews(String title, int daysAgo) {
+                String pubDate = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
+                                .format(Instant.parse("2024-06-08T12:00:00Z")
+                                                .minusSeconds(daysAgo * 24L * 3600)
+                                                .atOffset(ZoneOffset.UTC));
+                return new FeedItem(title, "https://example.com/1", pubDate);
         }
 }
