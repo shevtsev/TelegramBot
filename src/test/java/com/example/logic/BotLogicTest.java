@@ -1174,7 +1174,7 @@ public class BotLogicTest {
          * Возвращает новость с датой публикации daysAgo дней назад от
          * 2024-06-08T12:00:00Z.
          */
-        private static FeedItem datedNews(String title, int daysAgo) {
+        private FeedItem datedNews(String title, int daysAgo) {
                 String pubDate = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
                                 .format(Instant.parse("2024-06-08T12:00:00Z")
                                                 .minusSeconds(daysAgo * 24L * 3600)

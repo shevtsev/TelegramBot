@@ -34,7 +34,7 @@ public class FeedStatisticsTest {
         /**
          * Создаёт новость с датой публикации daysAgo дней назад.
          */
-        private static FeedItem news(String title, int daysAgo) {
+        private FeedItem news(String title, int daysAgo) {
                 String pubDate = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
                                 .format(NOW.minusSeconds(daysAgo * 24L * 3600)
                                                 .atOffset(ZoneOffset.UTC));
@@ -45,7 +45,7 @@ public class FeedStatisticsTest {
          * Создаёт сбор статистики с фиксированными часами: BROKEN_URL прочитать
          * нельзя, остальные ссылки возвращают указанные новости.
          */
-        private static FeedStatistics statistics(List<FeedItem> items) {
+        private FeedStatistics statistics(List<FeedItem> items) {
                 NewsReader reader = url -> {
                         if (url.equals(BROKEN_URL)) {
                                 throw new IOException("Лента недоступна");

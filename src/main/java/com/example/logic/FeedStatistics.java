@@ -130,7 +130,7 @@ public class FeedStatistics {
     /**
      * Возвращает слово "день" в нужной форме: 1 день, 2 дня, 5 дней.
      */
-    private static String dayWord(int days) {
+    private String dayWord(int days) {
         return switch (days % 10) {
             case 1 -> days % 100 == 11 ? "дней" : "день";
             case 2, 3, 4 -> days % 100 >= 12 && days % 100 <= 14 ? "дней" : "дня";
@@ -142,7 +142,7 @@ public class FeedStatistics {
      * Возвращает слово "новость" в нужной форме: 1 новость, 2 новости,
      * 5 новостей.
      */
-    private static String newsWord(int count) {
+    private String newsWord(int count) {
         return switch (count % 10) {
             case 1 -> count % 100 == 11 ? "новостей" : "новость";
             case 2, 3, 4 -> count % 100 >= 12 && count % 100 <= 14 ? "новостей" : "новости";
